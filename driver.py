@@ -131,12 +131,20 @@ pass
 
 @bot.command()
 @commands.has_permissions(administrator = True)
-async def renew(ctx: commands.Context[commands.Bot]):
+async def update(ctx: commands.Context[commands.Bot]):
+    await ctx.send("attempting update")
     origin: Remote=repo.remotes.origin
     try:
         origin.pull()
     except GitCommandError as e:
         print(f"pull failed: {e.stderr}")
+        await ctx.send("update failed")
+        return
+    pass
+    await ctx.send("update succeeded, restarting now")
+    await bot.close()
+    os.execv(sys.executable, ['python3'] + sys.argv)
+    
 pass
 
 @bot.command()
