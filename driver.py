@@ -6,6 +6,8 @@ import typing
 
 import discord
 from discord.ext import commands
+import sys
+from git import GitCommandError, Remote, Repo
 
 intents = discord.Intents.default()
 intents.message_content = True
@@ -17,6 +19,7 @@ bot = commands.Bot(command_prefix="private ", intents=intents, help_command=None
 
 config_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'configs')
 os.makedirs(config_dir, exist_ok=True)
+repo = Repo.init(os.path.dirname(os.path.abspath(__file__)))
 
 
 @bot.command()
@@ -69,7 +72,6 @@ def get_permissions(guild: discord.Guild):
 pass
 
         
-
 
 
 
@@ -130,6 +132,16 @@ async def add_remove_clear_driver(ctx: commands.Context[commands.Bot], target: d
 
         _ = await ctx.send('done')
         print('done')
+pass
+
+@bot.command()
+@commands.has_permissions(administrator = True)
+async def renew(ctx: commands.Context[commands.Bot]):
+    origin: Remote=repo.remotes.origin
+    try:
+        origin.pull()
+    except GitCommandError as e:
+        print(f"pull failed: {e.stderr}")
 pass
 
 @bot.command()
