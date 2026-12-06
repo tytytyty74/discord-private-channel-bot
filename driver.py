@@ -71,11 +71,6 @@ def get_permissions(guild: discord.Guild):
     pass
 pass
 
-        
-
-
-
-
 async def add_remove_clear_driver(ctx: commands.Context[commands.Bot], target: discord.Member|discord.Role, state: bool|None):
     if ctx.guild is None:
         _ = await ctx.send('command not supported here')
@@ -246,9 +241,6 @@ async def on_member_join(member: discord.Member):
 pass
 
 
-
-
-
 @bot.command()
 @commands.has_permissions(administrator=True)
 async def create_member_channels(ctx: commands.Context[commands.Bot]):
@@ -321,9 +313,6 @@ async def create_channel(category: discord.CategoryChannel, member:discord.Membe
     )
     print('channel created')
 pass
-
-
-    
 
 
 if __name__ == '__main__':
