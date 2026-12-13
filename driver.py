@@ -3,6 +3,8 @@ import json
 import os
 from shutil import move
 import typing
+from typing import Literal, cast
+
 
 import discord
 from discord.ext import commands
@@ -33,6 +35,8 @@ async def help(ctx: commands.Context[commands.Bot]):
     _ = embed.add_field(name="private add @Member|Role", value="Adds access to a member or role to every private channel current and future.", inline=False)
     _ = embed.add_field(name="private remove @Member|Role", value="Removes access to a member or role to every private channel current and future.", inline=False)
     _ = embed.add_field(name="private clear @Member|Role", value="Clears access to a member or role to every private channel current and future.", inline=False)
+    _ = embed.add_field(name="private blacklist_add @Member", value="blacklists a member from having a private channel (channel is not deleted automatically).", inline=False)
+    _ = embed.add_field(name="private blacklist_remove @Member", value="removes a member from the blacklist (channel is not created automatically, run create_member_channels).", inline=False)
     _ = embed.add_field(name="On join behavior", value="Creates a new private channel for the member.", inline=False)
 
     
@@ -50,14 +54,20 @@ pass
 
 def get_permissions(guild: discord.Guild):
     guild_id = guild.id
+    guild_config: dict[str, dict[str,tuple[str,bool]]|list[str]]
     fixStructure(guild)
     try:
         with open(f'{config_dir}/{guild_id}/perms.conf', 'r') as f:
-            guild_config: dict[str,tuple[str,bool]] = json.load(f) # pyright: ignore[reportAny]
+            guild_config = json.load(f) # pyright: ignore[reportAny]
         pass
-    except: return
-    
-    for id, val in guild_config.items():
+    except: 
+        guild_config = {}
+        guild_config['perms'] = {}
+        guild_config['blacklist'] = []
+    pass
+    perms: dict[str,tuple[str,bool]] = cast(dict[str,tuple[str,bool]], guild_config['perms'])
+
+    for id, val in perms.items():
         target_type, state = val
         if target_type == 'Member': 
             target = guild.get_member(int(id))
@@ -92,6 +102,9 @@ async def add_remove_clear_driver(ctx: commands.Context[commands.Bot], target: d
             pass
         except:
             guild_config = {}
+            guild_config = {}
+            guild_config['perms'] = {}
+            guild_config['blacklist'] = []
         pass
 
         target_type = 'Member' if type(target) is discord.Member else 'Role'
@@ -168,10 +181,92 @@ async def clear(ctx: commands.Context[commands.Bot], target: commands.Greedy[typ
         await add_remove_clear_driver(ctx, i, None)
 pass
 
+async def blacklist_add_remove_driver(ctx: commands.Context[commands.Bot], target: discord.Member, op: Literal['add','remove']):
+    if ctx.guild is None:
+        _ = await ctx.send('command not supported here')
+        return
+    pass
+
+    guild_id = ctx.guild.id
+    if locks.get(guild_id) is None:
+        locks[guild_id] = asyncio.Lock()
+    pass
+
+    async with locks[guild_id]:
+        print(f'blacklist in {ctx.guild.name} for {target.name}')
+
+        try:
+            fixStructure(ctx.guild)
+            with open(f'{config_dir}/{guild_id}/perms.conf', 'r') as f:
+                guild_config = json.load(f) # pyright: ignore[reportAny]
+            pass
+        except:
+            guild_config = {}
+            guild_config = {}
+            guild_config['perms'] = {}
+            guild_config['blacklist'] = []
+        pass
+        
+        blacklist: list[str] = guild_config['blacklist']
+
+        if op == 'add':
+            if str(target.id) not in blacklist:
+                blacklist.append(str(target.id))
+            else:
+                _ = await ctx.send(f'{target.name} already blacklisted')
+                return
+            pass
+        else:
+            if str(target.id) in blacklist:
+                blacklist.remove(str(target.id))
+            else:
+                _ = await ctx.send(f'{target.name} is not blacklisted')
+                return
+            pass
+        pass
+
+        try:
+            fixStructure(ctx.guild)
+            with open(f'{config_dir}/{guild_id}/perms.conf', 'w') as f:
+                json.dump(guild_config, f)
+            pass
+        except Exception as e:
+            print(e)
+            _ = await ctx.send('critical error occured during execution')
+            return
+        pass
+
+        _ = await ctx.send('done')
+        print('done')
+    pass
+pass
+
 @bot.command()
 @commands.has_permissions(administrator=True)
-async def add_react_role(ctx: commands.Context[commands.Bot], target: discord.Role, emoji:discord.Reaction):
+async def blacklist_add(ctx: commands.Context[commands.Bot], targets: commands.Greedy[discord.Member]):
+    for target in targets:
+        await blacklist_add_remove_driver(ctx, target, 'add')
     pass
+pass
+
+async def blacklist_remove(ctx: commands.Context[commands.Bot], targets: commands.Greedy[discord.Member]):
+    for target in targets:
+        await blacklist_add_remove_driver(ctx, target, 'remove')
+    pass
+pass
+
+def get_blacklist(guild_id:int) -> list[str]:
+    try:
+        with open(f'{config_dir}/{guild_id}', 'r') as f:
+            guild_config = json.load(f) # pyright: ignore[reportAny]
+        pass
+    except:
+        guild_config = {}
+        guild_config['perms'] = {}
+        guild_config['blacklist'] = []
+    pass
+
+    return guild_config['blacklist']
 pass
 
 
@@ -192,6 +287,22 @@ def get_all_channels(guild: discord.Guild):
     pass
 pass
     
+def get_all_channel_member_ids(guild: discord.Guild):
+    channel_member_ids: list[str] = []
+    
+    for channel in get_all_channels(guild): 
+        if (type(channel) in [discord.VoiceChannel, discord.CategoryChannel]) \
+                or (type(cast(discord.TextChannel, channel).topic) is not str) \
+                or not cast(str, cast(discord.TextChannel, channel).topic).strip().isdigit():
+            print(f'channel {channel.name} has invalid topic')
+            continue
+        pass
+
+        channel_member_ids.append(cast(str, cast(discord.TextChannel,channel).topic))
+    pass
+
+    return channel_member_ids
+pass
 
 def get_all_channel_names(guild: discord.Guild):
     channel_names: list[str] = []
@@ -228,7 +339,12 @@ async def on_member_join(member: discord.Member):
     async with locks[id]:
         print(f'member joined in {member.guild.name}')
 
-        if get_channel_name(member) in get_all_channel_names(member.guild): 
+        if str(member.id) in get_blacklist(id):
+            print(f'member {member.name} blacklisted')
+            return
+        pass
+
+        if str(member.id) in get_all_channel_member_ids(member.guild): 
             print(f'member {member.name} already has channel')
             return
         pass
@@ -272,13 +388,15 @@ async def create_member_channels(ctx: commands.Context[commands.Bot]):
         member_list = ctx.guild.members
 
         channel_list = get_all_channel_names(ctx.guild) 
+        
+        blacklist = get_blacklist(id)
 
 
         for member in member_list:
             if member.bot: continue
             print(f'checking {member.name}')
             
-            if get_channel_name(member) in channel_list: continue
+            if str(member.id) in channel_list or str(member.id) in blacklist: continue
             
 
             while len(category.channels) > 49:
@@ -317,7 +435,8 @@ async def create_channel(category: discord.CategoryChannel, member:discord.Membe
     _ = await guild.create_text_channel(
         name=get_channel_name(member),
         overwrites=overwrites, # pyright: ignore[reportArgumentType]
-        category=category
+        category=category,
+        topic=str(member.id)
     )
     print('channel created')
 pass
